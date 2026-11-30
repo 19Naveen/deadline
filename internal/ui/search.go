@@ -73,8 +73,19 @@ func (m *BoardModel) setQuery(q string) {
 		selected = t.ID
 	}
 	m.query = q
-	if selected == "" || !m.selectTaskID(selected) {
-		m.clampSelection()
+	if selected != "" && m.selectTaskID(selected) {
+		return
+	}
+	m.clampSelection()
+	// The focused column may have no match left: move to the first column
+	// that has one, so enter opens what the search found.
+	if _, ok := m.selectedTask(); !ok {
+		for i, st := range m.board.Statuses() {
+			if len(m.visibleByStatus(st)) > 0 {
+				m.col, m.sel[i] = i, 0
+				break
+			}
+		}
 	}
 }
 

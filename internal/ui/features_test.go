@@ -852,3 +852,29 @@ func TestDroppingBlockerInDoneUnblocksDependants(t *testing.T) {
 		t.Errorf("footer does not report the unblock:\n%s", stripANSI(m.View()))
 	}
 }
+
+// A search whose only match is in another column moves the cursor there,
+// so enter opens the card instead of doing nothing.
+func TestSearchMovesCursorToFirstMatch(t *testing.T) {
+	b := &task.Board{}
+	b.SetColumns(task.DevColumns)
+	b.Add("Todo card", "", nil, ref)
+	id := b.Add("Review me", "", nil, ref).ID
+	if err := b.Move(id, task.StatusTestingReview, ref); err != nil {
+		t.Fatal(err)
+	}
+	m := fixedClock(NewBoardModel(b))
+	m.SetSize(140, 40)
+	m = press(m, "/")
+	for _, r := range "Review me" {
+		m = press(m, string(r))
+	}
+	m = press(m, "enter")
+	if got, ok := m.selectedTask(); !ok || got.ID != id {
+		t.Fatalf("cursor not on the match: %+v %v (col %d)", got, ok, m.col)
+	}
+	m = press(m, "enter")
+	if m.mode != modeDetail {
+		t.Errorf("enter after search should open the match, mode = %v", m.mode)
+	}
+}
