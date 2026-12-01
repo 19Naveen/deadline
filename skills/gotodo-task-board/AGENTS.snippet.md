@@ -7,11 +7,12 @@ along as you work:
 
 0. `export GOTODO_AGENT=<your-name>` (e.g. `claude`) so your moves and claims
    are recorded under your name.
-1. `gotodo board` first, from inside the repo. Work in a code repository goes
-   on that repo's project board; the personal board is for the user's
+1. `gotodo board` first, from the project root. Work in a project folder (git
+   or not) goes on that project's board; the personal board is for the user's
    personal tasks only. `board` prints the type, columns and
-   `path: <file> (project|personal)`; if it says `personal` while you are in
-   a repo, run `gotodo init` (gotodo also does this on your first change).
+   `path: <file> (project|personal)`; if it says `personal` while you are
+   working on a project, run `gotodo init` in its root (gotodo also does this
+   on your first change, git or not).
    Never assume columns; use the pipeline it prints:
    `todo → doing → done` (personal) or
    `todo → indev → testing-review → shipped` (development). Either may use

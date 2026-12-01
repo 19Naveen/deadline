@@ -180,7 +180,7 @@ func TestAgentAutoInitsProjectBoardInRepo(t *testing.T) {
 			stdout, stderr := captureOutput(t, func() {
 				runOK(t, "add", "Fix parser", "-desc", "goal")
 			})
-			want := "initialised project board " + boardFile(repo) + " (agents always use a project board inside a git repo)"
+			want := "initialised project board " + boardFile(repo) + " (agents always use a project board in a project folder)"
 			if strings.TrimSpace(stderr) != want {
 				t.Errorf("stderr = %q, want exactly %q", stderr, want)
 			}
@@ -232,24 +232,88 @@ func TestHumanInRepoUsesPersonalBoardWithNote(t *testing.T) {
 	assertNoProjectBoard(t, repo)
 }
 
-// Outside a git repo the personal board is the right one: no auto-init and
-// no note, even for agents.
-func TestNoAutoInitOutsideGitRepo(t *testing.T) {
+// projectRootsOutsideTemp lets tests treat temp dirs as ordinary places, so
+// projectFolder judges them by home, hidden and container rules alone.
+func projectRootsOutsideTemp(t *testing.T) {
+	t.Helper()
+	old := notProjectRoots
+	notProjectRoots = func() []string { return []string{"/usr", "/etc"} }
+	t.Cleanup(func() { notProjectRoots = old })
+}
+
+// A brand-new project folder without git: an agent's first change creates
+// its board, so cards never fall back to the personal board.
+func TestAgentAutoInitsBoardInNonGitProjectFolder(t *testing.T) {
 	personal := isolateBoards(t)
-	t.Setenv(task.AgentEnv, "claude")
-	dir := realTempDir(t)
+	projectRootsOutsideTemp(t)
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, "Projects", "newapp")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	chdir(t, dir)
-	_, stderr := captureOutput(t, func() {
-		runOK(t, "add", "Book dentist")
-		runOK(t, "board")
-	})
-	if strings.Contains(stderr, "note:") || strings.Contains(stderr, "initialised") {
-		t.Errorf("stderr = %q, want no note or init outside a repo", stderr)
+	t.Setenv(task.AgentEnv, "claude")
+	_, stderr := captureOutput(t, func() { runOK(t, "add", "First task", "-desc", "d") })
+	board := filepath.Join(dir, ".deadline", "board.json")
+	if !strings.Contains(stderr, "initialised project board "+board) {
+		t.Errorf("stderr = %q, want the init notice for %s", stderr, board)
 	}
-	if got := taskTitles(t, personal); len(got) != 1 {
-		t.Errorf("personal board tasks = %v, want the one card", got)
+	if got := taskTitles(t, board); len(got) != 1 || got[0] != "First task" {
+		t.Errorf("project board tasks = %v, want the card", got)
 	}
-	assertNoProjectBoard(t, dir)
+	if _, err := os.Stat(personal); err == nil {
+		t.Errorf("the personal board was written")
+	}
+	// A human there keeps the personal board but is told.
+	other := filepath.Join(home, "Projects", "other")
+	os.MkdirAll(other, 0o755)
+	chdir(t, other)
+	t.Setenv(task.AgentEnv, "")
+	_, stderr = captureOutput(t, func() { runOK(t, "board") })
+	if !strings.Contains(stderr, "looks like a project folder with no project board") {
+		t.Errorf("human note missing: %q", stderr)
+	}
+	assertNoProjectBoard(t, other)
+}
+
+// Places that are not a project never get a board: home and its ancestors,
+// standard home folders, hidden dirs, containers of projects, and temp.
+func TestNoAutoInitOutsideProjectFolders(t *testing.T) {
+	isolateBoards(t)
+	home, _ := os.UserHomeDir()
+	mk := func(parts ...string) string {
+		d := filepath.Join(append([]string{home}, parts...)...)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	container := mk("work-area", "clients")
+	mk("work-area", "clients", "acme", ".git")
+	cases := map[string]string{
+		"home":          home,
+		"downloads":     mk("Downloads"),
+		"projects root": mk("Projects"),
+		"hidden dir":    mk(".config", "something"),
+		"container":     container,
+	}
+	t.Setenv(task.AgentEnv, "claude")
+	// Temp first, under the real rules (the override below allows temp).
+	tmp := realTempDir(t)
+	chdir(t, tmp)
+	if _, stderr := captureOutput(t, func() { runOK(t, "add", "Card in temp") }); strings.Contains(stderr, "initialised") {
+		t.Errorf("temp: auto-initialised a board: %q", stderr)
+	}
+	assertNoProjectBoard(t, tmp)
+	projectRootsOutsideTemp(t)
+	for name, dir := range cases {
+		chdir(t, dir)
+		_, stderr := captureOutput(t, func() { runOK(t, "add", "Card in "+name) })
+		if strings.Contains(stderr, "initialised") {
+			t.Errorf("%s: auto-initialised a board: %q", name, stderr)
+		}
+		assertNoProjectBoard(t, dir)
+	}
 }
 
 // A dotfiles repository at $HOME is not a project.

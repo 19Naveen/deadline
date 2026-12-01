@@ -96,7 +96,7 @@ func DefaultTools() []Tool {
 			Description: "Report the board type (development or personal), its columns in pipeline order, " +
 				"WIP limits, whether shipping needs human approval, who your moves are recorded as, and the " +
 				"board path with its scope (project or personal). Call this first: status arguments must be " +
-				"one of these columns. Work in a git repository goes on its project board, which your first " +
+				"one of these columns. Work in a project folder (git or not) goes on its project board, which your first " +
 				"change creates if it is missing.",
 			InputSchema: objectSchema(nil),
 			ReadOnly:    true,

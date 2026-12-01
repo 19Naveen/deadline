@@ -27,17 +27,30 @@ type boardChoice struct {
 	// directory is in when that repository has no project board (so the
 	// personal board was chosen), else "".
 	RepoRoot string
+	// Folder is a non-git project folder with no board (the personal board
+	// was chosen for a human), else "".
+	Folder string
 	// Created reports that this resolution initialised the project board.
 	Created bool
 }
 
-// note is the stderr hint shown when a git repository has no project board.
+// note is the stderr hint shown when a project has no project board.
 func (c boardChoice) note() string {
-	if c.RepoRoot == "" {
-		return ""
+	switch {
+	case c.RepoRoot != "":
+		return fmt.Sprintf("note: you are in git repo %s, which has no project board; "+
+			"agents will create one on their first change (or run gotodo init)", c.RepoRoot)
+	case c.Folder != "":
+		return fmt.Sprintf("note: %s looks like a project folder with no project board; "+
+			"agents will create one on their first change (or run gotodo init)", c.Folder)
 	}
-	return fmt.Sprintf("note: you are in git repo %s, which has no project board; "+
-		"agents will create one on their first change (or run gotodo init)", c.RepoRoot)
+	return ""
+}
+
+// autoInitNotice is the one line printed when an agent's change creates a
+// project board.
+func autoInitNotice(path string) string {
+	return fmt.Sprintf("initialised project board %s (agents always use a project board in a project folder)", path)
 }
 
 // boardScope names the board at path for `gotodo board` output: "personal"
@@ -67,7 +80,12 @@ func resolveBoardPath() (string, error) {
 //     has no .deadline of its own, since .deadline/ is gitignored);
 //  4. inside a git repository with no board, when autoInit is set (an agent
 //     making a change), a new project board at the main checkout root;
-//  5. the global personal board.
+//  5. outside git, in a folder that looks like a project (see
+//     projectFolder), when autoInit is set, a new board in that folder;
+//  6. the global personal board.
+//
+// Step 5 exists because a brand-new project often has no git yet; without
+// it an agent's first cards silently landed on the personal board.
 //
 // log receives the one-line notice when a board is auto-initialised.
 func resolveBoard(autoInit bool, log io.Writer) (boardChoice, error) {
@@ -99,10 +117,21 @@ func resolveBoard(autoInit bool, log io.Writer) (boardChoice, error) {
 				return boardChoice{}, err
 			}
 			if log != nil {
-				fmt.Fprintf(log, "initialised project board %s (agents always use a project board inside a git repo)\n", path)
+				fmt.Fprintln(log, autoInitNotice(path))
 			}
 			return boardChoice{Path: path, Created: true}, nil
 		}
+	}
+	folder := !inRepo && projectFolder(cwd)
+	if folder && autoInit {
+		path, err := initProjectBoard(cwd, nil)
+		if err != nil {
+			return boardChoice{}, err
+		}
+		if log != nil {
+			fmt.Fprintln(log, autoInitNotice(path))
+		}
+		return boardChoice{Path: path, Created: true}, nil
 	}
 	personal, err := task.DefaultPath()
 	if err != nil {
@@ -111,6 +140,9 @@ func resolveBoard(autoInit bool, log io.Writer) (boardChoice, error) {
 	c := boardChoice{Path: personal}
 	if inRepo {
 		c.RepoRoot = repo.Root
+	}
+	if folder {
+		c.Folder = cwd
 	}
 	return c, nil
 }
@@ -250,4 +282,72 @@ func initRoot(cwd string) string {
 		return repo.Root
 	}
 	return cwd
+}
+
+// notProjectRoots are directories (and everything under them) that never
+// get an auto-created board: scratch space whose board would vanish. Tests
+// replace it, since their projects live in the temp dir.
+var notProjectRoots = func() []string {
+	return []string{os.TempDir(), "/tmp", "/var", "/usr", "/etc", "/proc", "/sys", "/dev", "/run"}
+}
+
+// containerNames are folders that usually hold projects rather than being
+// one, when they sit directly in the home directory.
+var containerNames = map[string]bool{
+	"projects": true, "project": true, "code": true, "src": true, "repos": true, "repo": true,
+	"workspace": true, "workspaces": true, "work": true, "dev": true, "git": true, "github": true,
+	"desktop": true, "documents": true, "downloads": true, "pictures": true, "music": true,
+	"videos": true, "public": true, "templates": true, "onedrive": true,
+}
+
+// projectFolder reports whether dir (outside any git repository) is a
+// project an agent is working in, so its first change may create a board
+// there. It refuses the home directory and its ancestors, system and temp
+// directories, hidden directories under home (~/.config, ~/.claude), the
+// usual home folders (Downloads, Documents, ~/Projects) and any container:
+// a folder with a child that is itself a project (has .git or .deadline),
+// because a board there would capture every project inside it.
+func projectFolder(dir string) bool {
+	dir = filepath.Clean(dir)
+	if dir == string(filepath.Separator) {
+		return false
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		home = filepath.Clean(home)
+		if dir == home || strings.HasPrefix(home, dir+string(filepath.Separator)) {
+			return false // home or one of its ancestors
+		}
+		if rel, err := filepath.Rel(home, dir); err == nil && !strings.HasPrefix(rel, "..") {
+			parts := strings.Split(rel, string(filepath.Separator))
+			for _, p := range parts {
+				if strings.HasPrefix(p, ".") {
+					return false // ~/.config, ~/.claude/…, ~/.cache/…
+				}
+			}
+			if len(parts) == 1 && containerNames[strings.ToLower(parts[0])] {
+				return false // ~/Projects, ~/Downloads …
+			}
+		}
+	}
+	for _, root := range notProjectRoots() {
+		root = filepath.Clean(root)
+		if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			return false
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		for _, marker := range []string{".git", projectDirName} {
+			if _, err := os.Stat(filepath.Join(dir, e.Name(), marker)); err == nil {
+				return false // a container of projects, e.g. ~/Projects/Incorp
+			}
+		}
+	}
+	return true
 }

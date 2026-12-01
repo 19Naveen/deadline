@@ -48,7 +48,7 @@ const serverInstructions = `gotodo is the kanban board for this project. Log eve
 call board first to learn the columns (todo → indev → testing-review → shipped on development boards,
 todo → doing → done on personal ones; both may use blocked), list_tasks to avoid duplicates,
 add_task before starting work, then move_task through the columns as the work progresses.
-Work in a git repository goes on its project board (board shows the path; your first change creates
+Work in a project folder (git or not) goes on its project board (board shows the path; your first change creates
 the board if missing). Link working notes as project-relative files inside the project, never temp dirs.
 Task IDs accept any unique prefix (the 8-character short IDs shown in output). Dates are DD/MM/YYYY.`
 
@@ -439,7 +439,7 @@ func (s *Server) runTool(tool *Tool, args json.RawMessage) (text string, err err
 		}
 	}
 	if call.Ref.Created {
-		text = fmt.Sprintf("initialised project board %s (agents always use a project board inside a git repo)\n%s",
+		text = fmt.Sprintf("initialised project board %s (agents always use a project board in a project folder)\n%s",
 			call.Path, text)
 	}
 	return text, nil

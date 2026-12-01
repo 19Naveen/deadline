@@ -10,8 +10,8 @@ Track dev work on a per-project kanban board with the `gotodo` CLI. Project and 
 ## Setup
 
 1. **Identify yourself:** `export GOTODO_AGENT=<your-name>` (e.g. `claude`, `codex`, `opencode`) before any gotodo command. Moves, claims and the Agents tab record you under that name; without it you count as the human.
-2. **Use the right board.** Work in a code repository goes on that repository's project board. The personal board is for the user's personal tasks only, never for repo work.
-3. **Inspect:** run `gotodo board` first, from inside the repository. It prints the board type, columns and `path: <file> (project|personal)`. If it says `personal` while you are in a repo, run `gotodo init` (gotodo also does this automatically on your first change). Linked git worktrees share the main checkout's board. Never guess the pipeline: personal boards use `todo → doing → done`; development boards use `todo → indev → testing-review → shipped`; both may use `blocked`.
+2. **Use the right board.** Work in a project folder (a code repository, or a new project with no git yet) goes on that project's board. The personal board is for the user's personal tasks only, never for project work.
+3. **Inspect:** run `gotodo board` first, from the project's root folder. It prints the board type, columns and `path: <file> (project|personal)`. If it says `personal` while you are working on a project, run `gotodo init` in the project root before adding anything (gotodo also does this automatically on your first change, git or not). Linked git worktrees share the main checkout's board. Never guess the pipeline: personal boards use `todo → doing → done`; development boards use `todo → indev → testing-review → shipped`; both may use `blocked`.
 4. **MCP:** if a `gotodo` MCP server is connected, its tools (`board`, `list_tasks`, `show_task`, `add_task`, `move_task`, `edit_task`, `delete_task`, `next_task`, `claim_task`, `release_task`, `task_context`) do the same as the commands below; prefer them over shelling out.
 
 ## Workflow
@@ -131,7 +131,7 @@ Linked files must be inside the project: `docs/`, `notes/`, or `.deadline/notes/
 
 ## Rules
 
-- Repo work goes on the repo's project board, never the personal board. `gotodo board` shows which one you are on.
+- Project work goes on the project's board, never the personal board, even in a brand-new folder without git. `gotodo board` shows which one you are on.
 - Working notes and attachments are project-relative files inside the project, never temp or session directories.
 - One card per work item; `list` first, then `add` only when it is really new.
 - Never move a card forward with unmet acceptance criteria, failing checks, or a skipped phase of the skill you were asked to use. Finish one card before starting the next.
